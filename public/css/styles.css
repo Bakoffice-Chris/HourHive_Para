@@ -90,6 +90,8 @@ body {
   width: 232px; flex-shrink: 0; background: var(--navy); color: #fff;
   display: flex; flex-direction: column; padding: 24px 16px;
 }
+.sidebar-logo { background: #fff; border-radius: 12px; padding: 6px 6px 4px; margin-bottom: 22px; display: flex; justify-content: center; }
+.sidebar-logo img { width: 100%; height: auto; display: block; }
 .nav { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .nav-item {
   text-align: left; background: none; border: none; color: rgba(255,255,255,0.72);

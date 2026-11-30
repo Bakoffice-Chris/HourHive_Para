@@ -1342,6 +1342,22 @@ async function loadSchedule(weekStart) {
   }
 }
 
+// One card per session; students meeting together as a group are shown on a single card.
+function mergeGroupSessions(list) {
+  const groups = new Map();
+  for (const s of list) {
+    const k = s.session_group_id ? 'g' + s.session_group_id : 'i' + s.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(s);
+  }
+  return [...groups.values()];
+}
+function groupTopNeed(g) {
+  if (g.some((s) => s.medical_risk)) return 'high';
+  const order = ['high', 'middle', 'low'];
+  return order.find((l) => g.some((s) => (s.needs_level || 'middle') === l)) || 'middle';
+}
+
 function renderScheduleBody(body, data, weekStart) {
   if (!data.sessions || data.sessions.length === 0) {
     body.innerHTML = emptyState('No schedule generated for this week', 'Click "Generate schedule" once your Paras have hours set and caseloads assigned, or add a manual session above.');
@@ -1401,13 +1417,13 @@ function renderScheduleBody(body, data, weekStart) {
             .filter((s) => s.day_of_week === d)
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
           return `<div class="para-day-cell">
-            ${daySessions
+            ${mergeGroupSessions(daySessions)
               .map(
-                (s) => `<div class="session-chip ${s.service_type === 'group' ? 'group-chip' : ''} need-${s.needs_level || 'middle'}" style="position:relative;">
-                  <button data-del-session="${s.id}" title="Remove" style="position:absolute;top:3px;right:4px;background:none;border:none;color:var(--ink-soft);cursor:pointer;font-size:12px;line-height:1;padding:2px;">\u00d7</button>
-                  <div class="chip-time">${s.start_time}–${s.end_time}</div>
-                  <div class="chip-name">${s.medical_risk ? '<span class="med-cross" title="Medical high risk">\u271a</span> ' : ''}${s.student_name}</div>
-                  ${s.specialty ? `<div style="font-size:10px;color:var(--ink-soft);font-weight:700;">${s.specialty}</div>` : ''}
+                (g) => `<div class="session-chip ${g.length > 1 ? 'group-chip' : ''} need-${groupTopNeed(g)}" style="position:relative;">
+                  <button data-del-session="${g[0].id}" title="${g.length > 1 ? 'Remove this group session' : 'Remove'}" style="position:absolute;top:3px;right:4px;background:none;border:none;color:var(--ink-soft);cursor:pointer;font-size:12px;line-height:1;padding:2px;">\u00d7</button>
+                  <div class="chip-time">${g[0].start_time}–${g[0].end_time}${g.length > 1 ? ' \u00b7 GROUP' : ''}</div>
+                  ${g.map((s) => `<div class="chip-name">${s.medical_risk ? '<span class="med-cross" title="Medical high risk">\u271a</span> ' : ''}${s.student_name}</div>`).join('')}
+                  ${g[0].specialty ? `<div style="font-size:10px;color:var(--ink-soft);font-weight:700;">${g[0].specialty}</div>` : ''}
                 </div>`
               )
               .join('') || '<span style="color:var(--line);font-size:11px;">—</span>'}
