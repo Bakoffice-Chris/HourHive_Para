@@ -104,7 +104,7 @@ function renderDashboardOps(content) {
     <div class="card">
       <h3>Para workload: capacity vs. minutes needed</h3>
       ${active.length ? `<table><thead><tr><th>Para</th><th>Open minutes / week</th><th>Minutes needed</th><th>Load</th><th>Students</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="field-hint" style="margin-top:10px;">Open minutes are work hours minus break and lunch. Group sessions count once because the group meets together. Over 100% means the caseload can't fit.</p>` : '<p style="color:var(--ink-soft)">Add Para Instructors to see workload.</p>'}
+      <p class="field-hint" style="margin-top:10px;">Open minutes are work hours minus break and lunch. Group sessions count once because the group meets together. Over 100% means the caseload can't fit.</p>` : '<p style="color:var(--ink-soft)">Add ParaPros to see workload.</p>'}
     </div>
     <div class="card">
       <h3>Minutes allocated per student</h3>
@@ -182,7 +182,7 @@ async function renderMaster(content, actions) {
       const covName = allCov ? (state.paras.find((q) => q.id === covs[0].cover_para_id) || {}).name : null;
       const names = grp.map((g) => `${g.medical_risk ? '\u271a ' : ''}${esc(g.student_name)}`).join(', ');
       inner += block(`msession need-${s.needs_level || 'middle'} ${grp.length > 1 ? 'is-group' : ''} ${out ? (allCov ? 'is-covered' : 'is-uncovered') : ''}`, tmin(s.start_time), tmin(s.end_time),
-        `<b>${names}</b><span>${fmt12(s.start_time)}\u2013${fmt12(s.end_time)}${s.specialty ? ' \u00b7 ' + esc(s.specialty) : ''}${grp.length > 1 ? ' \u00b7 group' : ''}</span>${out ? `<em>${covName ? 'Covered by ' + esc(covName) : 'NEEDS COVER'}</em>` : ''}`);
+        `<b>${names}</b><span>${fmt12(s.start_time)}\u2013${fmt12(s.end_time)}${s.specialty ? ' \u00b7 ' + esc(s.specialty) : ''}${grp.length > 1 ? ' \u00b7 group' : ''}</span>${out ? `<em>${covName ? 'Covered by ' + esc(covName) + (covs[0] && covs[0].moved_start ? ' at ' + fmt12(covs[0].moved_start) : '') : 'NEEDS COVER'}</em>` : ''}`);
     }
     // Sessions this Para is covering for someone who is out (grouped the same way)
     const covIn = new Map();
@@ -195,7 +195,7 @@ async function renderMaster(content, actions) {
       const studs = list.map((c) => state.students.find((x) => x.id === c.student_id) || {});
       const top = studs.slice().sort((a, b) => rankOf(a) - rankOf(b))[0];
       const c = list[0];
-      inner += block(`msession cover-in need-${top.needs_level || 'middle'}`, tmin(c.start_time), tmin(c.end_time),
+      inner += block(`msession cover-in need-${top.needs_level || 'middle'}`, tmin(c.moved_start || c.start_time), tmin(c.moved_end || c.end_time),
         `<b>${studs.map((x) => `${x.medical_risk ? '\u271a ' : ''}${esc(x.name)}`).join(', ')}</b><span>Covering for ${esc((state.paras.find((q) => q.id === c.absent_para_id) || {}).name)}</span>`);
     }
     return `<div class="mcol"><div class="mcol-head" style="border-top:3px solid ${p.color}">${esc(p.name)}${out ? '<span class="out-badge">OUT</span>' : ''}</div><div class="mcol-body ${out ? 'is-out' : ''}" style="height:${H}px">${inner}</div></div>`;
@@ -276,10 +276,12 @@ async function renderCoverage(content, actions) {
   const needsHtml = d.needs.map((n) => {
     const key = `${n.student_id}|${n.start_time}`;
     const control = n.cover_para_id
-      ? `<span class="badge badge-met">Covered by ${esc(n.cover_para_name)}</span> <button class="btn-danger-text" data-clear="${n.cover_assignment_id}">Clear</button>`
+      ? `<span class="badge badge-met">Covered by ${esc(n.cover_para_name)}${n.moved_start ? ' at ' + fmt12(n.moved_start) + '\u2013' + fmt12(n.moved_end) + ' (moved)' : ''}</span> <button class="btn-danger-text" data-clear="${n.cover_assignment_id}">Clear</button>`
       : n.candidates.length
-        ? `<select data-pick="${key}"><option value="">Choose cover...</option>${n.candidates.map((c) => `<option value="${c.para_id}">${esc(c.name)}${c.is_backup ? ' (backup)' : ''}${c.qualified ? '' : ' (not ' + esc(n.specialty || 'specialty') + ' qualified)'}</option>`).join('')}</select> <button class="btn btn-amber btn-sm" data-assign="${key}">Assign</button>`
-        : `<span class="badge badge-unmet">No Para free</span>`;
+        ? `<select data-pick="${key}"><option value="">Choose cover...</option>${n.candidates.map((c) => `<option value="${c.para_id}|">${esc(c.name)}${c.is_backup ? ' (backup)' : ''}${c.qualified ? '' : ' (not ' + esc(n.specialty || 'specialty') + ' qualified)'}</option>`).join('')}</select> <button class="btn btn-amber btn-sm" data-assign="${key}">Assign</button>`
+        : n.alternatives && n.alternatives.length
+          ? `<div class="field-hint" style="margin:0 0 4px;">Nobody is free then. Move it:</div><select data-pick="${key}"><option value="">Choose a new time...</option>${n.alternatives.map((c) => `<option value="${c.para_id}|${c.start_time}">${esc(c.name)} at ${fmt12(c.start_time)}\u2013${fmt12(c.end_time)}${c.is_backup ? ' (backup)' : ''}${c.qualified ? '' : ' (not qualified)'}</option>`).join('')}</select> <button class="btn btn-amber btn-sm" data-assign="${key}">Move &amp; assign</button>`
+          : `<span class="badge badge-unmet">No Para free</span>`;
     return `<tr class="cov-row need-${n.needs_level}">
       <td class="mono">${fmt12(n.start_time)}–${fmt12(n.end_time)}</td>
       <td><b>${esc(n.student_name)}</b> ${needBadge(n)}${n.coverage_notes ? `<div class="field-hint">${esc(n.coverage_notes)}</div>` : ''}</td>
@@ -297,6 +299,7 @@ async function renderCoverage(content, actions) {
     <div class="schedule-toolbar">
       <label style="font-size:13px;font-weight:700;color:var(--ink-soft);">Date <input type="date" id="covDate" value="${date}" style="margin-left:8px;" /></label>
       ${d.special_day ? `<span class="badge badge-partial">${d.special_day.day_type === 'half_day' ? 'Half day' : 'Early release'}: dismissal ${fmt12(d.special_day.dismissal_time)}</span>` : ''}
+      ${d.absences.length && d.needs.length ? `<button class="btn btn-amber" id="autoCov">Auto-distribute cover</button><button class="btn btn-outline" id="autoCovReset" title="Clear this day's coverage and redistribute everything">Re-run whole day</button>` : ''}
     </div>
     ${needLegend()}
     ${d.absences.length === 0 ? `<div class="card"><h3>Nobody is marked out on ${fmtDate(date)}</h3><p style="color:var(--ink-soft);margin:0;">Mark a Para out from the Calendar tab and their students' sessions will appear here, high needs and medical first.</p></div>` : `
@@ -313,12 +316,21 @@ async function renderCoverage(content, actions) {
       ${d.needs.length ? `<table><thead><tr><th>Time</th><th>Student</th><th>Service</th><th>Para out</th><th>Cover</th></tr></thead><tbody>${needsHtml}</tbody></table>
       <p class="field-hint" style="margin-top:10px;">Only Paras who are working, off break/lunch and not already booked at that time are offered. Group sessions are covered together.</p>` : `<p style="color:var(--ink-soft);margin:0;">No sessions are scheduled for the absent Para${d.absences.length > 1 ? 's' : ''} that day. Generate the week from the Schedule tab if you haven't.</p>`}
     </div>`}`;
+  const runAuto = (reset) => async () => {
+    try {
+      const r = await api('/coverage/auto', { method: 'POST', body: JSON.stringify({ date, reset }) });
+      toast(`Assigned ${r.auto.assigned} session${r.auto.assigned === 1 ? '' : 's'}${r.auto.moved ? ` (${r.auto.moved} moved to a new time)` : ''}${r.auto.unfilled ? `, ${r.auto.unfilled} still need cover (no Para free)` : ''}`, !!r.auto.unfilled);
+      renderCoverage(content, actions);
+    } catch (e) { toast(e.message, true); }
+  };
+  if (document.getElementById('autoCov')) { document.getElementById('autoCov').onclick = runAuto(false); document.getElementById('autoCovReset').onclick = runAuto(true); }
   document.getElementById('covDate').onchange = (e) => { state.coverageDate = e.target.value; renderCoverage(content, actions); };
   content.querySelectorAll('[data-assign]').forEach((b) => (b.onclick = async () => {
     const [sid, start] = b.dataset.assign.split('|');
     const sel = content.querySelector(`select[data-pick="${b.dataset.assign}"]`);
     if (!sel.value) return toast('Choose a Para first', true);
-    try { await api('/coverage', { method: 'POST', body: JSON.stringify({ date, student_id: Number(sid), start_time: start, cover_para_id: Number(sel.value) }) }); toast('Coverage assigned'); renderCoverage(content, actions); }
+    const [paraId, movedStart] = sel.value.split('|');
+    try { await api('/coverage', { method: 'POST', body: JSON.stringify({ date, student_id: Number(sid), start_time: start, cover_para_id: Number(paraId), moved_start: movedStart || undefined }) }); toast('Coverage assigned'); renderCoverage(content, actions); }
     catch (e) { toast(e.message, true); }
   }));
   content.querySelectorAll('[data-clear]').forEach((b) => (b.onclick = async () => {

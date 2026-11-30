@@ -39,14 +39,14 @@ function seedParaWeek(paraId, { start = '08:00', end = '15:00', breakStart = '10
 }
 
 // Maria: OT + Reading
-const maria = insertPara.run(orgId, 'Maria Gonzalez', 'mgonzalez@demo-school.org', 'Para Instructor', '#E3A008')
+const maria = insertPara.run(orgId, 'Maria Gonzalez', 'mgonzalez@demo-school.org', 'ParaPro', '#E3A008')
   .lastInsertRowid;
 seedParaWeek(maria);
 insertSpecialty.run(maria, 'OT');
 insertSpecialty.run(maria, 'Reading');
 
 // James: Speech + Sped + PT
-const james = insertPara.run(orgId, 'James Whitfield', 'jwhitfield@demo-school.org', 'Para Instructor', '#2E6F6E')
+const james = insertPara.run(orgId, 'James Whitfield', 'jwhitfield@demo-school.org', 'ParaPro', '#2E6F6E')
   .lastInsertRowid;
 seedParaWeek(james, { start: '07:30', end: '14:30', breakStart: '09:30', breakMin: 15, lunchStart: '11:30', lunchMin: 30 });
 insertSpecialty.run(james, 'Speech');
@@ -54,7 +54,7 @@ insertSpecialty.run(james, 'Sped');
 insertSpecialty.run(james, 'PT');
 
 // David: EL
-const david = insertPara.run(orgId, 'David Chen', 'dchen@demo-school.org', 'Para Instructor', '#8A4FBF')
+const david = insertPara.run(orgId, 'David Chen', 'dchen@demo-school.org', 'ParaPro', '#8A4FBF')
   .lastInsertRowid;
 seedParaWeek(david, { start: '08:00', end: '14:00', breakStart: '10:30', breakMin: 15, lunchStart: '12:30', lunchMin: 30 });
 insertSpecialty.run(david, 'EL');

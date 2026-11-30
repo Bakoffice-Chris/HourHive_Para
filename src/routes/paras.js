@@ -22,7 +22,7 @@ router.post('/', (req, res) => {
   if (!name) return res.status(400).json({ error: 'name is required' });
   const info = db
     .prepare('INSERT INTO paras (org_id, name, email, title, color, notes) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(req.user.org_id, name, email || null, title || 'Para Instructor', color || '#E3A008', notes || null);
+    .run(req.user.org_id, name, email || null, title || 'ParaPro', color || '#E3A008', notes || null);
   res.json(db.prepare('SELECT * FROM paras WHERE id = ?').get(info.lastInsertRowid));
 });
 

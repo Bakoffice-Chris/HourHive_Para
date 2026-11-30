@@ -23,13 +23,13 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT DEFAULT (datetime('now'))
 );
 
--- Para Instructors (formerly "employees" in HourHive core, no employee PWA needed here)
+-- ParaPros (formerly "employees" in HourHive core, no employee PWA needed here)
 CREATE TABLE IF NOT EXISTS paras (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   org_id INTEGER NOT NULL REFERENCES organizations(id),
   name TEXT NOT NULL,
   email TEXT,
-  title TEXT DEFAULT 'Para Instructor',
+  title TEXT DEFAULT 'ParaPro',
   color TEXT DEFAULT '#E3A008',
   active INTEGER NOT NULL DEFAULT 1,
   notes TEXT,
@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS assignments (
   UNIQUE(para_id, student_id, specialty)
 );
 
--- Which IEP specialties a Para Instructor is qualified/assigned to deliver.
+-- Which IEP specialties a ParaPro is qualified/assigned to deliver.
 -- The scheduler and the caseload UI only let a specialty's assignments go to a Para
 -- who has that specialty here.
 CREATE TABLE IF NOT EXISTS para_specialties (
@@ -246,6 +246,11 @@ for (const [col, ddl] of [
   if (!studentCols.includes(col)) db.exec(ddl);
 }
 
+const coverageCols = db.prepare("PRAGMA table_info(coverage_assignments)").all().map((c) => c.name);
+for (const col of ['moved_start', 'moved_end']) {
+  if (!coverageCols.includes(col)) db.exec(`ALTER TABLE coverage_assignments ADD COLUMN ${col} TEXT`);
+}
+
 const scheduleSessionCols = db.prepare("PRAGMA table_info(schedule_sessions)").all().map((c) => c.name);
 if (!scheduleSessionCols.includes('specialty')) {
   db.exec('ALTER TABLE schedule_sessions ADD COLUMN specialty TEXT');
@@ -255,5 +260,8 @@ const timeLogCols = db.prepare("PRAGMA table_info(time_logs)").all().map((c) => 
 if (!timeLogCols.includes('specialty')) {
   db.exec('ALTER TABLE time_logs ADD COLUMN specialty TEXT');
 }
+
+// Rename the old default job title everywhere it was stored.
+db.prepare("UPDATE paras SET title = 'ParaPro' WHERE title = 'Para Instructor'").run();
 
 module.exports = db;

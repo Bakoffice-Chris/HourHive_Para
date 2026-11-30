@@ -9,7 +9,7 @@ const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 router.post('/generate', (req, res) => {
   const weekStartDate = mondayOf(req.body.week_start_date);
   try {
-    const result = generateSchedule(db, req.user.org_id, weekStartDate);
+    const result = generateSchedule(db, req.user.org_id, weekStartDate, { gapMinutes: req.body.gap_minutes });
     res.json({ week_start_date: weekStartDate, ...result });
   } catch (e) {
     res.status(500).json({ error: e.message });

@@ -1,5 +1,5 @@
 // HourHive Caseload — scheduling engine
-// Fills each Para Instructor's available work windows (work hours minus break/lunch)
+// Fills each ParaPro's available work windows (work hours minus break/lunch)
 // with student sessions until each specialty assignment's weekly service-minute
 // requirement is met, respecting 1:1 vs. group service types, each student's own
 // available windows (e.g. free periods), AND a hard rule that no student is ever
@@ -205,7 +205,7 @@ function unitHasRemaining(unit) {
 // Pack demand units into a single Para's free windows across the week, respecting each
 // unit's own/group availability AND cross-Para busy time (already-booked slots for any
 // of its students, from Paras processed earlier in this same generation run).
-function schedulePara(freeWindows, units, availabilityIndex, busyMap) {
+function scheduleParaLegacy(freeWindows, units, availabilityIndex, busyMap) {
   const placements = []; // { day, start, end, minutes, unit }
   const scheduledToday = {}; // key -> day last scheduled
   const dayWindowCache = {}; // `${unit.key}:${day}` -> effective windows (computed once; busyMap is stable for the duration of this para's run)
@@ -292,6 +292,134 @@ function schedulePara(freeWindows, units, availabilityIndex, busyMap) {
   return placements;
 }
 
+// ---------------------------------------------------------------------------------
+// Spread scheduler: instead of filling Monday first, place ONE session per student/unit
+// per round at the best-scoring slot anywhere in the week. Scoring prefers lighter days
+// for the Para, days the student hasn't been seen yet (and not adjacent to ones they have),
+// and leaves a small buffer between a Para's back-to-back sessions when there's room.
+// Phases relax the rules only as needed so minutes are still met.
+// ---------------------------------------------------------------------------------
+function scheduleParaSpread(freeWindows, units, availabilityIndex, busyMap, opts = {}) {
+  const gap = Math.max(0, opts.gapMinutes == null ? 5 : opts.gapMinutes);
+  const placements = [];
+  const freeByDay = {};
+  for (const w of freeWindows) (freeByDay[w.day] = freeByDay[w.day] || []).push([w.start, w.end]);
+  const days = Object.keys(freeByDay).map(Number).sort((a, b) => a - b);
+  if (days.length === 0) return placements;
+
+  const placedByDay = {}; // day -> [[s,e]] for THIS Para
+  const dayLoad = {}; // day -> minutes placed for this Para
+  const unitDays = new Map(); // unit.key -> { day: sessionCount }
+  const winCache = {};
+  function unitWindows(unit, day) {
+    const k = `${unit.key}:${day}`;
+    if (!(k in winCache)) winCache[k] = effectiveUnitWindowsForDay(unit, day, availabilityIndex, busyMap);
+    return winCache[k];
+  }
+
+  // Max sessions per day for each unit while the soft rules are on (spread evenly).
+  const dayCap = new Map();
+  for (const u of units) {
+    const n = Math.ceil(unitRemainingMax(u) / Math.max(1, u.sessionLength));
+    dayCap.set(u.key, Math.max(1, Math.ceil(n / days.length)));
+  }
+
+  // Scarcity: a unit whose usable time barely covers its need (e.g. a student with a single
+  // free period) goes first each round so open students can't crowd them out.
+  const scarce = new Map();
+  for (const u of units) {
+    let avail = 0;
+    for (const day of days) {
+      let segs = (freeByDay[day] || []).map((x) => [x[0], x[1]]);
+      avail += intersectIntervalLists(segs, unitWindows(u, day)).reduce((t, [x, y]) => t + (y - x), 0);
+    }
+    scarce.set(u.key, avail / Math.max(1, unitRemainingMax(u)) < 8 ? 0 : 1);
+  }
+
+  function segmentsFor(unit, day, buffer) {
+    let segs = (freeByDay[day] || []).map((x) => [x[0], x[1]]);
+    for (const [ps, pe] of placedByDay[day] || []) segs = subtractInterval(segs, ps - buffer, pe + buffer);
+    return intersectIntervalLists(segs, unitWindows(unit, day));
+  }
+
+  function bestCandidate(unit, phase) {
+    const remMax = unitRemainingMax(unit);
+    const counts = unitDays.get(unit.key) || {};
+    const cap = phase.perDay === 'cap' ? dayCap.get(unit.key) : Infinity;
+    let best = null;
+    for (const day of days) {
+      const onDay = counts[day] || 0;
+      if (onDay >= cap) continue;
+      const fullLen = Math.min(unit.sessionLength, remMax);
+      const needMin = phase.full ? fullLen : Math.min(unit.minSessionLength, remMax);
+      const studentBusy = [];
+      for (const sid of unit.studentIds) studentBusy.push(...busyIntervalsForDay(sid, day, busyMap));
+      const ownSessions = (unit._placed && unit._placed[day]) || [];
+
+      for (const [a, b] of segmentsFor(unit, day, phase.buffer)) {
+        const segLen = b - a;
+        if (segLen < needMin) continue;
+        const d = phase.full ? fullLen : Math.min(unit.sessionLength, segLen, remMax);
+        if (d <= 0 || d > segLen) continue;
+        const starts = new Set([a, b - d, Math.round((a + (b - d)) / 2 / 5) * 5]);
+        for (const st of starts) {
+          if (st < a || st + d > b) continue;
+          let score = (dayLoad[day] || 0);
+          score += onDay * 500;
+          for (const od of Object.keys(counts)) if (Math.abs(Number(od) - day) === 1) score += 40;
+          score += studentBusy.length * 60; // student already has other sessions that day
+          for (const [bs, be] of studentBusy) {
+            const dist = st >= be ? st - be : bs >= st + d ? bs - (st + d) : 0;
+            if (dist < 10) score += 40; // leave breathing room between a student's sessions
+          }
+          for (const [os, oe] of ownSessions) {
+            const dist = st >= oe ? st - oe : os - (st + d);
+            score -= Math.min(Math.max(dist, 0), 120) * 0.5; // far from this unit's other session
+          }
+          score += st * 0.01; // slight preference for earlier when otherwise equal
+          if (!best || score < best.score) best = { score, day, start: st, dur: d };
+        }
+      }
+    }
+    return best;
+  }
+
+  const phases = [
+    { buffer: gap, full: true, perDay: 'cap' },
+    { buffer: gap, full: false, perDay: 'cap' },
+    { buffer: 0, full: false, perDay: 'cap' },
+    { buffer: 0, full: false, perDay: 'any' },
+  ].filter((p, i, arr) => i === 0 || !(p.buffer === arr[i - 1].buffer && p.full === arr[i - 1].full && p.perDay === arr[i - 1].perDay));
+
+  // Pass 1 places only scarce units (limited-window students) to completion; pass 2 everyone.
+  for (const pass of ['scarce', 'all'])
+  for (const phase of phases) {
+    for (let round = 0; round < 400; round++) {
+      const active = units
+        .filter((u) => unitHasRemaining(u) && (pass === 'all' || scarce.get(u.key) === 0))
+        .sort((a, b) => scarce.get(a.key) - scarce.get(b.key) || a.priority - b.priority || a.needsRank - b.needsRank || unitRemainingMax(b) - unitRemainingMax(a));
+      if (active.length === 0) break;
+      let progressed = false;
+      for (const unit of active) {
+        const c = bestCandidate(unit, phase);
+        if (!c) continue;
+        placements.push({ day: c.day, start: c.start, end: c.start + c.dur, minutes: c.dur, unit });
+        for (const sid of unit.studentIds) unit.remaining[sid] = Math.max(0, (unit.remaining[sid] || 0) - c.dur);
+        (placedByDay[c.day] = placedByDay[c.day] || []).push([c.start, c.start + c.dur]);
+        dayLoad[c.day] = (dayLoad[c.day] || 0) + c.dur;
+        const counts = unitDays.get(unit.key) || {};
+        counts[c.day] = (counts[c.day] || 0) + 1;
+        unitDays.set(unit.key, counts);
+        unit._placed = unit._placed || {};
+        (unit._placed[c.day] = unit._placed[c.day] || []).push([c.start, c.start + c.dur]);
+        progressed = true;
+      }
+      if (!progressed) break;
+    }
+  }
+  return placements;
+}
+
 /**
  * Generate a full-org weekly schedule.
  * @param {object} db better-sqlite3 instance
@@ -299,7 +427,8 @@ function schedulePara(freeWindows, units, availabilityIndex, busyMap) {
  * @param {string} weekStartDate ISO date string (Monday of the target week)
  * @returns {{sessions: Array, compliance: Array, runId: number}}
  */
-function generateSchedule(db, orgId, weekStartDate) {
+function generateSchedule(db, orgId, weekStartDate, options = {}) {
+  const gapMinutes = Number.isFinite(Number(options.gapMinutes)) ? Math.max(0, Math.min(30, Number(options.gapMinutes))) : 5;
   const paras = db.prepare('SELECT * FROM paras WHERE org_id = ? AND active = 1').all(orgId);
   const allSessions = [];
   const compliance = [];
@@ -370,8 +499,22 @@ function generateSchedule(db, orgId, weekStartDate) {
 
     if (assignments.length === 0) continue;
 
-    const units = buildDemandUnits(assignments, needsRankByStudent);
-    const placements = scheduleParaSafe(freeWindows, units, availabilityIndex, busyMap);
+    // Try the spread strategy (with and without a gap buffer) and the old front-loaded
+    // packer, then keep the spread version unless it leaves more minutes unscheduled than
+    // another strategy did. Spreading and gaps must never cost the student service minutes.
+    const attempt = (fn) => {
+      const us = buildDemandUnits(assignments, needsRankByStudent);
+      const pl = scheduleParaSafe(fn, freeWindows, us, availabilityIndex, busyMap);
+      const unmet = us.reduce((t, u) => t + Object.values(u.remaining).reduce((x, y) => x + y, 0), 0);
+      return { units: us, placements: pl, unmet };
+    };
+    const candidates = [attempt((fw, us, ai, bm) => scheduleParaSpread(fw, us, ai, bm, { gapMinutes }))];
+    if (gapMinutes > 0) candidates.push(attempt((fw, us, ai, bm) => scheduleParaSpread(fw, us, ai, bm, { gapMinutes: 0 })));
+    candidates.push(attempt(scheduleParaLegacy));
+    const minUnmet = Math.min(...candidates.map((c) => c.unmet));
+    const chosen = candidates.find((c) => c.unmet <= minUnmet);
+    const units = chosen.units;
+    const placements = chosen.placements;
 
     const rowsToInsert = [];
     for (const p of placements) {
@@ -439,9 +582,9 @@ function generateSchedule(db, orgId, weekStartDate) {
 }
 
 // Wrap scheduling in try/catch per para so one bad availability row doesn't kill the whole run.
-function scheduleParaSafe(freeWindows, units, availabilityIndex, busyMap) {
+function scheduleParaSafe(fn, freeWindows, units, availabilityIndex, busyMap) {
   try {
-    return schedulePara(freeWindows, units, availabilityIndex, busyMap);
+    return fn(freeWindows, units, availabilityIndex, busyMap);
   } catch (e) {
     return [];
   }

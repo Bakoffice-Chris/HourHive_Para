@@ -329,11 +329,11 @@ router.post('/import', upload.single('file'), (req, res) => {
     }
     const paraId = existingParasByName.get(paraName.toLowerCase());
     if (paraId === undefined) {
-      rowErrors.push({ row: i + 1, error: `No Para named "${paraName}" found. Add them under Para Instructors first.` });
+      rowErrors.push({ row: i + 1, error: `No Para named "${paraName}" found. Add them under ParaPros first.` });
       return;
     }
     if (!paraHasSpecialty(paraId, specialty)) {
-      rowErrors.push({ row: i + 1, error: `${paraName} isn't assigned to the ${specialty} specialty (Para Instructors \u2192 Specialties).` });
+      rowErrors.push({ row: i + 1, error: `${paraName} isn't assigned to the ${specialty} specialty (ParaPros \u2192 Specialties).` });
       return;
     }
 

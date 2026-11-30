@@ -108,7 +108,7 @@ function setView(view) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   const titles = {
     dashboard: 'Overview',
-    paras: 'Para Instructors',
+    paras: 'ParaPros',
     students: 'Students',
     caseloads: 'Caseloads',
     schedule: 'Schedule',
@@ -177,11 +177,11 @@ function render() {
 
 // ---------- Paras ----------
 function renderParas(content, actions) {
-  actions.innerHTML = `<button class="btn btn-amber" id="addParaBtn">+ Add Para Instructor</button>`;
+  actions.innerHTML = `<button class="btn btn-amber" id="addParaBtn">+ Add ParaPro</button>`;
   document.getElementById('addParaBtn').onclick = () => openParaModal();
 
   if (state.paras.length === 0) {
-    content.innerHTML = emptyState('No Para Instructors yet', 'Add your first Para Instructor to start building caseloads.');
+    content.innerHTML = emptyState('No ParaPros yet', 'Add your first ParaPro to start building caseloads.');
     return;
   }
 
@@ -272,10 +272,10 @@ function openParaSpecialtiesModal(para) {
 }
 
 async function deletePara(id) {
-  if (!confirm('Remove this Para Instructor? This also removes their caseload assignments.')) return;
+  if (!confirm('Remove this ParaPro? This also removes their caseload assignments.')) return;
   try {
     await api(`/paras/${id}`, { method: 'DELETE' });
-    toast('Para Instructor removed');
+    toast('ParaPro removed');
     await loadAll();
     setView('paras');
   } catch (e) {
@@ -289,15 +289,15 @@ function openParaModal(para) {
   backdrop.className = 'modal-backdrop';
   backdrop.innerHTML = `
     <div class="modal">
-      <h3>${isEdit ? 'Edit Para Instructor' : 'Add Para Instructor'}</h3>
+      <h3>${isEdit ? 'Edit ParaPro' : 'Add ParaPro'}</h3>
       <div class="form-row"><label>Full name</label><input id="mName" value="${para?.name || ''}" placeholder="Maria Gonzalez" /></div>
-      <div class="form-row"><label>Title</label><input id="mTitle" value="${para?.title || 'Para Instructor'}" /></div>
+      <div class="form-row"><label>Title</label><input id="mTitle" value="${para?.title || 'ParaPro'}" /></div>
       <div class="form-row"><label>Email</label><input id="mEmail" value="${para?.email || ''}" placeholder="optional" /></div>
       ${isEdit ? `<div class="form-row"><label>Status</label><select id="mActive"><option value="1" ${para.active ? 'selected' : ''}>Active (employed, scheduled)</option><option value="0" ${para.active ? '' : 'selected'}>Inactive (left / on leave, not scheduled)</option></select></div>` : ''}
       <div class="form-row"><label>Calendar color</label><input id="mColor" type="color" value="${para?.color || '#E3A008'}" style="height:38px;padding:4px;" /></div>
       <div class="modal-actions">
         <button class="btn btn-outline" id="cancelBtn">Cancel</button>
-        <button class="btn btn-amber" id="saveBtn">${isEdit ? 'Save changes' : 'Add Para Instructor'}</button>
+        <button class="btn btn-amber" id="saveBtn">${isEdit ? 'Save changes' : 'Add ParaPro'}</button>
       </div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -315,7 +315,7 @@ function openParaModal(para) {
       if (isEdit) await api(`/paras/${para.id}`, { method: 'PUT', body: JSON.stringify(payload) });
       else await api('/paras', { method: 'POST', body: JSON.stringify(payload) });
       backdrop.remove();
-      toast(isEdit ? 'Para Instructor updated' : 'Para Instructor added');
+      toast(isEdit ? 'ParaPro updated' : 'ParaPro added');
       await loadAll();
       setView('paras');
     } catch (e) {
@@ -908,12 +908,12 @@ function renderCaseloads(content, actions) {
   document.getElementById('addAssignBtn').onclick = () => openAssignmentModal();
 
   if (state.paras.length === 0 || state.students.length === 0) {
-    content.innerHTML = emptyState('Add Para Instructors and Students first', 'Once you have both, you can build caseloads by assigning students to a Para with their required weekly minutes.');
+    content.innerHTML = emptyState('Add ParaPros and Students first', 'Once you have both, you can build caseloads by assigning students to a Para with their required weekly minutes.');
     return;
   }
 
   if (state.assignments.length === 0) {
-    content.innerHTML = emptyState('No caseload assignments yet', 'Assign students to a Para Instructor with their weekly service-minute requirement.');
+    content.innerHTML = emptyState('No caseload assignments yet', 'Assign students to a ParaPro with their weekly service-minute requirement.');
     return;
   }
 
@@ -1040,7 +1040,7 @@ function openAssignmentModal(assignment, opts = {}) {
         </select>
       </div>
       <div class="form-row">
-        <label>Para Instructor</label>
+        <label>ParaPro</label>
         <select id="mPara" ${isEdit ? 'disabled' : ''}>
           <option value="">Choose a specialty first\u2026</option>
         </select>
@@ -1110,7 +1110,7 @@ function openAssignmentModal(assignment, opts = {}) {
     const qualified = state.paras.filter((p) => (p.specialties || []).includes(specialty));
     if (qualified.length === 0) {
       paraSel.innerHTML = '<option value="">No Para assigned to this specialty</option>';
-      paraFilterHint.innerHTML = `No Para is set up for <strong>${specialty}</strong> yet. Add it under Para Instructors \u2192 Specialties first.`;
+      paraFilterHint.innerHTML = `No Para is set up for <strong>${specialty}</strong> yet. Add it under ParaPros \u2192 Specialties first.`;
       return;
     }
     paraSel.innerHTML = qualified
@@ -1193,9 +1193,12 @@ async function renderSchedule(content, actions) {
       <label style="font-size:13px;font-weight:700;color:var(--ink-soft);">Week of
         <input type="date" id="weekPicker" value="${weekStart}" style="margin-left:8px;" />
       </label>
+      <label style="font-size:13px;font-weight:700;color:var(--ink-soft);" title="Breathing room the scheduler tries to leave between a Para's back-to-back sessions">Gap
+        <select id="gapSel" style="margin-left:6px;">${[0, 5, 10, 15].map((g) => `<option value="${g}" ${g === (state.gapMinutes ?? 5) ? 'selected' : ''}>${g ? g + ' min' : 'None'}</option>`).join('')}</select>
+      </label>
       <button class="btn btn-amber" id="genBtn">Generate schedule</button>
       <button class="btn btn-outline" id="manualBtn">+ Add manual session</button>
-      <span style="color:var(--ink-soft);font-size:12.5px;">Fills open Para time with student sessions until weekly minute targets are met.</span>
+      <span style="color:var(--ink-soft);font-size:12.5px;">Spreads each student's minutes across the week, leaving a gap between sessions when there's room, until targets are met.</span>
     </div>
     <div id="scheduleBody"></div>
   `;
@@ -1208,7 +1211,7 @@ async function renderSchedule(content, actions) {
     btn.disabled = true;
     btn.textContent = 'Generating…';
     try {
-      await api('/schedule/generate', { method: 'POST', body: JSON.stringify({ week_start_date: weekStart }) });
+      await api('/schedule/generate', { method: 'POST', body: JSON.stringify({ week_start_date: weekStart, gap_minutes: Number(document.getElementById('gapSel').value) }) });
       toast('Schedule generated');
       await loadSchedule(weekStart);
     } catch (e) {
@@ -1223,7 +1226,7 @@ async function renderSchedule(content, actions) {
 }
 
 function openManualSessionModal(weekStart) {
-  if (state.paras.length === 0) return toast('Add a Para Instructor first', true);
+  if (state.paras.length === 0) return toast('Add a ParaPro first', true);
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.innerHTML = `
@@ -1234,7 +1237,7 @@ function openManualSessionModal(weekStart) {
         or covering a session the auto-generator couldn't fit. Pick 2 or more students to co-schedule them together.
       </p>
       <div class="form-row">
-        <label>Para Instructor</label>
+        <label>ParaPro</label>
         <select id="mPara">
           ${state.paras.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
         </select>
@@ -1385,7 +1388,7 @@ function renderScheduleBody(body, data, weekStart) {
   }
 
   html += `<div class="week-grid">
-    <div class="week-grid-head">Para Instructor</div>
+    <div class="week-grid-head">ParaPro</div>
     ${WORK_DAYS.map((d) => `<div class="week-grid-head">${DAYS[d]}</div>`).join('')}
     ${paraIds
       .map((pid) => {
